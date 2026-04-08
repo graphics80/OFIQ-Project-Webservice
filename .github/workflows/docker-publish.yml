@@ -1,0 +1,184 @@
+name: Build & Publish Docker Image
+
+# Triggers:
+#   • Push to main          → builds and pushes ghcr.io/.../ofiq-project-webservice:latest
+#   • Push of v*.*.* tag   → builds and pushes a versioned image + creates a GitHub Release
+#   • Pull request to main  → build only (no push) for CI validation
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*.*.*"
+  pull_request:
+    branches:
+      - main
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  # -------------------------------------------------------------------------
+  # Job 1: Build the Docker image and push it to GHCR
+  # -------------------------------------------------------------------------
+  build-and-push:
+    name: Build & push image
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write   # needed to push to GHCR
+
+    outputs:
+      image-digest: ${{ steps.build.outputs.digest }}
+      image-tags: ${{ steps.meta.outputs.tags }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Enable multi-platform builds (e.g. linux/amd64 + linux/arm64)
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Log in to GHCR (skipped on PRs — they only build, never push)
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Derive image tags and OCI labels from the git ref:
+      #   main branch  → :latest, :main
+      #   v1.2.3 tag   → :1.2.3, :1.2, :1, :latest
+      - name: Extract image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=raw,value=latest,enable={{is_default_branch}}
+          labels: |
+            org.opencontainers.image.title=OFIQ Face Quality API
+            org.opencontainers.image.description=ISO/IEC 29794-5 face image quality assessment REST API (FastAPI + pybind11 + OFIQ C++)
+            org.opencontainers.image.vendor=graphics80
+            org.opencontainers.image.licenses=MIT
+
+      # Build (and push when not a PR). GHA cache keeps subsequent builds fast.
+      - name: Build and push Docker image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Persist build cache in GitHub Actions cache between runs
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          # Build provenance attestation (shows as "verified" in GHCR UI)
+          provenance: true
+
+      # Print image info for the workflow summary
+      - name: Summarise
+        if: github.event_name != 'pull_request'
+        run: |
+          echo "## Docker image published 🐳" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| | |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          echo "| **Registry** | \`${{ env.REGISTRY }}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| **Image** | \`${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| **Tags** | \`$(echo '${{ steps.meta.outputs.tags }}' | tr '\n' ' ')\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| **Digest** | \`${{ steps.build.outputs.digest }}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Pull" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`\`\`bash" >> "$GITHUB_STEP_SUMMARY"
+          echo "docker pull ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
+
+  # -------------------------------------------------------------------------
+  # Job 2: Create a GitHub Release when a version tag is pushed
+  # -------------------------------------------------------------------------
+  release:
+    name: Create GitHub Release
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    # Only run on tag pushes (not on branch pushes or PRs)
+    if: startsWith(github.ref, 'refs/tags/v')
+
+    permissions:
+      contents: write   # needed to create a release
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history so we can read CHANGELOG.md
+
+      # Extract the version from the tag (strips leading 'v')
+      - name: Get version
+        id: version
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      # Pull the matching section out of CHANGELOG.md (if it exists)
+      - name: Extract changelog entry
+        id: changelog
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          if [ -f CHANGELOG.md ]; then
+            # Extract content between this version header and the next one
+            ENTRY=$(awk "/^## \[?${VERSION}\]?/{found=1; next} found && /^## /{exit} found{print}" CHANGELOG.md)
+            if [ -n "$ENTRY" ]; then
+              echo "entry<<EOF" >> "$GITHUB_OUTPUT"
+              echo "$ENTRY" >> "$GITHUB_OUTPUT"
+              echo "EOF" >> "$GITHUB_OUTPUT"
+            else
+              echo "entry=" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "entry=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: "OFIQ Face Quality API ${{ github.ref_name }}"
+          body: |
+            ## OFIQ Face Quality API ${{ github.ref_name }}
+
+            ${{ steps.changelog.outputs.entry }}
+
+            ---
+
+            ### Docker image
+
+            ```bash
+            # Pull
+            docker pull ghcr.io/${{ github.repository }}:${{ steps.version.outputs.version }}
+
+            # Run
+            docker run -d -p 8000:8000 ghcr.io/${{ github.repository }}:${{ steps.version.outputs.version }}
+            ```
+
+            > **Note:** OFIQ model loading takes ~30–45 seconds on first start.
+            > Check readiness with `curl http://localhost:8000/health`.
+
+            ### API documentation
+
+            Once running, open **http://localhost:8000/docs** for the interactive Swagger UI.
+
+            ### Image digest
+
+            `${{ needs.build-and-push.outputs.image-digest }}`
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}   # v1.0.0-rc.1 → pre-release
+

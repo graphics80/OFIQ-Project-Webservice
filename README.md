@@ -26,9 +26,25 @@ For a list of known issues, see [here](ISSUES.md)
 
 ## Docker REST API Webservice
 
+[![Build & Publish Docker Image](https://github.com/graphics80/OFIQ-Project-Webservice/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/graphics80/OFIQ-Project-Webservice/actions/workflows/docker-publish.yml)
+
 This repository ships a production-ready **FastAPI** webservice that wraps the OFIQ C++ library
 via a **pybind11** Python binding and exposes it as a JSON REST API — no C++ toolchain required
 to use it.
+
+The Docker image is published automatically to the **GitHub Container Registry** on every push
+to `main` and on every version tag (`v*.*.*`):
+
+```bash
+# Always pulls the latest build from main
+docker pull ghcr.io/graphics80/ofiq-project-webservice:latest
+
+# Pull a specific release (e.g. v1.0.0)
+docker pull ghcr.io/graphics80/ofiq-project-webservice:1.0.0
+
+# Run directly without cloning the repo
+docker run -d -p 8000:8000 ghcr.io/graphics80/ofiq-project-webservice:latest
+```
 
 ### Architecture
 
