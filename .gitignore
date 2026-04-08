@@ -1,0 +1,113 @@
+# =============================================================================
+# IDE / Editor
+# =============================================================================
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+.project
+.classpath
+.settings/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# =============================================================================
+# Images (test / sample / model data)
+# =============================================================================
+data/tests/images/*.png
+data/tests/images/*.jpg
+data/tests/images/*.jpeg
+data/tests/images/*.bmp
+data/tests/images/*.jp2
+data/tests/images/*.tif
+data/tests/images/*.tiff
+
+# Keep README and LICENSE inside images/
+!data/tests/images/README.md
+!data/tests/images/LICENSE.md
+
+# Model files (large binaries downloaded at build time)
+data/models/*.onnx
+data/models/*.pb
+data/models/*.bin
+data/models/*.xml
+data/models/*.caffemodel
+data/models/*.prototxt
+
+# =============================================================================
+# Build artifacts
+# =============================================================================
+build/
+install_*/
+extern/
+*.o
+*.a
+*.so
+*.so.*
+*.dylib
+*.dll
+*.lib
+*.pyd
+
+# CMake
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+*.cmake
+!cmake/
+!OFIQlib/CMakeLists.*.cmake
+!python_binding/CMakeLists.txt
+!testing/CMakeLists.txt
+
+# Conan
+.conan/
+conan_imports_manifest.txt
+graph_info.json
+
+# =============================================================================
+# Python
+# =============================================================================
+__pycache__/
+*.py[cod]
+*.pyo
+*.pycache
+*.egg
+*.egg-info/
+dist/
+.eggs/
+.venv/
+venv/
+env/
+.env
+pip-log.txt
+pip-delete-this-directory.txt
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+.coverage.*
+coverage.xml
+
+# =============================================================================
+# Output / results
+# =============================================================================
+results.csv
+*.csv.tmp
+reports/
+
+# =============================================================================
+# Docker / misc
+# =============================================================================
+.dockerignore
+docker-compose.override.yml
+
